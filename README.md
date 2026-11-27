@@ -1,4 +1,4 @@
-# Safarnama — Interactive Travel Guide to Pakistan
+# Safarnama - Interactive Travel Guide to Pakistan
 
 **Safarnama** (*سفرنامہ*) is a single-page interactive travel guide to 10 iconic destinations across Pakistan, featuring **Din** (warm sand light mode) and **Raat** (midnight navy dark mode) themes, an interactive SVG map of Pakistan, a trip planner, and **Musafir**, a streaming AI travel chatbot powered by **Groq**.
 
@@ -90,12 +90,3 @@ src/content/content.md
 - Never invent prices, hotel fares, or live road/weather conditions
 
 To update Musafir's knowledge, edit `src/content/content.md` and save (or redeploy).
-
----
-
-## Deploy to Vercel (Free Tier)
-
-1. Push this repository to GitHub, GitLab, or Bitbucket.
-2. Import the repository in [vercel.com/new](https://vercel.com/new).
-3. Under **Environment Variables**, add `GROQ_API_KEY` with your Groq API key.
-4. Click **Deploy** — Next.js App Router and `/api/chat` deploy automatically with zero extra configuration.
