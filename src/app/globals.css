@@ -1,0 +1,292 @@
+@import "tailwindcss";
+
+:root {
+  color-scheme: light;
+  --bg-primary: #F7F1E5;
+  --bg-secondary: #EFE6D5;
+  --bg-elevated: #FFFBF3;
+  --bg-glass: rgba(247, 241, 229, 0.86);
+
+  --text-primary: #2B1D14;
+  --text-secondary: #594336;
+  --text-muted: #6E5648;
+
+  --accent-primary: #0F5C5B;
+  --accent-primary-hover: #0B4746;
+  --accent-primary-text: #FFFBF3;
+  --accent-secondary: #B84A2E;
+  --accent-secondary-soft: rgba(184, 74, 46, 0.12);
+  --accent-gold: #9E6B13;
+
+  --border-subtle: rgba(43, 29, 20, 0.13);
+  --border-strong: rgba(43, 29, 20, 0.28);
+
+  --shadow-card: 0 12px 30px -10px rgba(43, 29, 20, 0.14);
+  --shadow-float: 0 22px 50px -12px rgba(43, 29, 20, 0.24);
+
+  --hero-sky-top: #E5D7C0;
+  --hero-sky-bottom: #F7F1E5;
+  --hero-mountain-far: #CBB89D;
+  --hero-mountain-mid: #8A715B;
+  --hero-mountain-near: #174B4A;
+  --hero-celestial: #C45835;
+
+  --map-land: #E5D8C1;
+  --map-stroke: #8A6F5A;
+
+  --chat-user-bg: #0F5C5B;
+  --chat-user-text: #FFFBF3;
+  --chat-bot-bg: #EFE6D5;
+  --chat-bot-text: #2B1D14;
+
+  --scrollbar-track: #EFE6D5;
+  --scrollbar-thumb: #9A8575;
+  --image-scrim: linear-gradient(180deg, rgba(11, 17, 27, 0.12) 0%, rgba(11, 17, 27, 0.72) 100%);
+  --on-media-text: #FFFBF3;
+  --on-media-pill: rgba(255, 251, 243, 0.2);
+  --on-accent-secondary: #FFFBF3;
+}
+
+.dark {
+  color-scheme: dark;
+  --bg-primary: #0B111B;
+  --bg-secondary: #121B29;
+  --bg-elevated: #182334;
+  --bg-glass: rgba(11, 17, 27, 0.88);
+
+  --text-primary: #F5EFE4;
+  --text-secondary: #D4C9B8;
+  --text-muted: #A89D8D;
+
+  --accent-primary: #E4B34C;
+  --accent-primary-hover: #F0C567;
+  --accent-primary-text: #121822;
+  --accent-secondary: #47B5AC;
+  --accent-secondary-soft: rgba(71, 181, 172, 0.15);
+  --accent-gold: #E4B34C;
+
+  --border-subtle: rgba(245, 239, 228, 0.12);
+  --border-strong: rgba(245, 239, 228, 0.25);
+
+  --shadow-card: 0 14px 36px -10px rgba(0, 0, 0, 0.55);
+  --shadow-float: 0 24px 55px -12px rgba(0, 0, 0, 0.72);
+
+  --hero-sky-top: #070C14;
+  --hero-sky-bottom: #0B111B;
+  --hero-mountain-far: #1C2B42;
+  --hero-mountain-mid: #142033;
+  --hero-mountain-near: #0E3B3E;
+  --hero-celestial: #F0C567;
+
+  --map-land: #162234;
+  --map-stroke: #47607A;
+
+  --chat-user-bg: #E4B34C;
+  --chat-user-text: #121822;
+  --chat-bot-bg: #1D2A3D;
+  --chat-bot-text: #F5EFE4;
+
+  --scrollbar-track: #121B29;
+  --scrollbar-thumb: #4A5A70;
+  --image-scrim: linear-gradient(180deg, rgba(7, 12, 20, 0.18) 0%, rgba(7, 12, 20, 0.78) 100%);
+  --on-media-text: #F5EFE4;
+  --on-media-pill: rgba(245, 239, 228, 0.18);
+  --on-accent-secondary: #FFFBF3;
+}
+
+@theme inline {
+  --font-serif: var(--font-playfair);
+  --font-sans: var(--font-jakarta);
+}
+
+html {
+  scroll-behavior: smooth;
+  scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  accent-color: var(--accent-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+}
+
+body {
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: var(--font-jakarta), system-ui, -apple-system, sans-serif;
+  transition: background-color 0.35s ease, color 0.35s ease;
+  overflow-x: clip;
+}
+
+/* Focus indicators */
+:where(a, button, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 3px;
+}
+
+/* Visually hidden utility keeping focus-visible opt-out for skip links */
+.visually-hidden:where(:not(:focus-within, :active)) {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+}
+
+/* Native modal dialog scroll containment */
+dialog:modal {
+  overscroll-behavior: contain;
+}
+
+dialog::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background-color: rgba(11, 17, 27, 0.65);
+  backdrop-filter: blur(5px);
+}
+
+/* Scroll progress indicator (CSS scroll-driven animation with JS fallback) */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: scroll()) {
+    @keyframes safarnama-scroll-progress {
+      from {
+        transform: scaleX(0);
+      }
+      to {
+        transform: scaleX(1);
+      }
+    }
+
+    .scroll-progress-native {
+      transform-origin: 0 50%;
+      animation: safarnama-scroll-progress auto linear;
+      animation-timeline: scroll(root block);
+    }
+  }
+}
+
+/* Subtle paper/grain texture overlay */
+.bg-motif-grid {
+  background-image:
+    radial-gradient(circle at 1px 1px, var(--border-subtle) 1px, transparent 0);
+  background-size: 28px 28px;
+}
+
+/* Horizontal scroll-snap carousel track */
+.tips-carousel-track {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.tips-carousel-track::-webkit-scrollbar {
+  display: none;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .tips-carousel-track {
+    scroll-behavior: smooth;
+  }
+}
+
+/* Markdown styling inside Musafir chatbot */
+.musafir-markdown {
+  font-size: 0.925rem;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.musafir-markdown > *:first-child {
+  margin-top: 0;
+}
+.musafir-markdown > *:last-child {
+  margin-bottom: 0;
+}
+.musafir-markdown p {
+  margin: 0.5em 0;
+}
+.musafir-markdown h1,
+.musafir-markdown h2,
+.musafir-markdown h3,
+.musafir-markdown h4 {
+  font-family: var(--font-playfair), Georgia, serif;
+  font-weight: 700;
+  margin: 0.85em 0 0.35em;
+  line-height: 1.3;
+}
+.musafir-markdown h1 { font-size: 1.15rem; }
+.musafir-markdown h2 { font-size: 1.05rem; }
+.musafir-markdown h3 { font-size: 0.98rem; }
+.musafir-markdown ul,
+.musafir-markdown ol {
+  margin: 0.45em 0;
+  padding-left: 1.25rem;
+}
+.musafir-markdown ul {
+  list-style: disc;
+}
+.musafir-markdown ol {
+  list-style: decimal;
+}
+.musafir-markdown li {
+  margin: 0.2em 0;
+}
+.musafir-markdown strong {
+  font-weight: 700;
+  color: var(--text-primary);
+}
+.musafir-markdown a {
+  color: var(--accent-primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.musafir-markdown code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 0.84em;
+  padding: 0.12em 0.35em;
+  border-radius: 0.3rem;
+  background-color: var(--bg-primary);
+  border: 1px solid var(--border-subtle);
+}
+.musafir-markdown pre {
+  margin: 0.6em 0;
+  padding: 0.75rem;
+  border-radius: 0.5rem;
+  overflow-x: auto;
+  background-color: var(--bg-primary);
+  border: 1px solid var(--border-subtle);
+}
+.musafir-markdown pre code {
+  padding: 0;
+  border: none;
+  background: transparent;
+}
+.musafir-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0.65em 0;
+  font-size: 0.85rem;
+  display: block;
+  overflow-x: auto;
+}
+.musafir-markdown th,
+.musafir-markdown td {
+  border: 1px solid var(--border-strong);
+  padding: 0.4rem 0.6rem;
+  text-align: left;
+}
+.musafir-markdown th {
+  background-color: var(--bg-primary);
+  font-weight: 600;
+}
+.musafir-markdown blockquote {
+  border-left: 3px solid var(--accent-secondary);
+  padding-left: 0.75rem;
+  margin: 0.5em 0;
+  color: var(--text-secondary);
+}
