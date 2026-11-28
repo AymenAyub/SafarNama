@@ -3,15 +3,14 @@ import path from "node:path";
 import { NextRequest } from "next/server";
 import {
   fetchGroqStreamWithFallback,
+  GroqError,
   type ChatTurn,
 } from "@/lib/groqClient";
+import { selectContext } from "@/lib/contextSelector";
+import { CHAT_LIMITS } from "@/config/chatLimits";
 
 export const runtime = "nodejs";
-
-const MAX_HISTORY_MESSAGES = 10;
-const MAX_MESSAGE_LENGTH = 1200;
-const RATE_LIMIT_WINDOW_MS = 60_000;
-const RATE_LIMIT_MAX_REQUESTS = 20;
+export const dynamic = "force-dynamic";
 
 const ipHits = new Map<string, { count: number; resetAt: number }>();
 
@@ -22,22 +21,18 @@ function getKnowledgeBase(): string {
     return cachedKnowledgeBase;
   }
   const filePath = path.join(process.cwd(), "src", "content", "content.md");
-  const content = fs.readFileSync(filePath, "utf-8");
-  cachedKnowledgeBase = content;
-  return content;
+  cachedKnowledgeBase = fs.readFileSync(filePath, "utf-8");
+  return cachedKnowledgeBase;
 }
 
 function getClientIp(req: NextRequest): string {
   const forwarded = req.headers.get("x-forwarded-for");
-  if (forwarded) {
-    return forwarded.split(",")[0]?.trim() || "unknown";
-  }
+  if (forwarded) return forwarded.split(",")[0]?.trim() || "unknown";
   return req.headers.get("x-real-ip") ?? "local";
 }
 
-function checkRateLimit(ip: string): boolean {
+function checkRateLimit(ip: string): { ok: boolean; retryAfterSec: number } {
   const now = Date.now();
-  // Periodic cleanup for stale entries
   if (ipHits.size > 500) {
     for (const [key, entry] of ipHits.entries()) {
       if (entry.resetAt <= now) ipHits.delete(key);
@@ -46,19 +41,17 @@ function checkRateLimit(ip: string): boolean {
 
   const record = ipHits.get(ip);
   if (!record || record.resetAt <= now) {
-    ipHits.set(ip, { count: 1, resetAt: now + RATE_LIMIT_WINDOW_MS });
-    return true;
+    ipHits.set(ip, { count: 1, resetAt: now + CHAT_LIMITS.RATE_LIMIT_WINDOW_MS });
+    return { ok: true, retryAfterSec: 0 };
   }
-
-  if (record.count >= RATE_LIMIT_MAX_REQUESTS) {
-    return false;
+  if (record.count >= CHAT_LIMITS.RATE_LIMIT_MAX_REQUESTS) {
+    return { ok: false, retryAfterSec: Math.ceil((record.resetAt - now) / 1000) };
   }
-
   record.count += 1;
-  return true;
+  return { ok: true, retryAfterSec: 0 };
 }
 
-function buildSystemPrompt(knowledgeBase: string): string {
+function buildSystemPrompt(knowledgeContext: string): string {
   return `You are "Musafir", a warm, friendly Pakistani travel guide for the Safarnama web experience.
 
 PERSONALITY & LANGUAGE:
@@ -71,17 +64,20 @@ STRICT GROUNDING RULES (MANDATORY):
 2. If a user asks about a destination, hotel rate, flight fare, restaurant, or factual detail NOT covered in the KNOWLEDGE BASE below, clearly say: "I don't have that info in my Safarnama guide yet." (translated naturally into the user's language if non-English), and optionally point them to what is covered.
 3. NEVER invent prices, hotel names, ticket costs, or current/live road or weather conditions. Remind users to verify live weather/road status with official local sources before traveling.
 
---- SAFARNAMA KNOWLEDGE BASE (content.md) ---
-${knowledgeBase}
+--- SAFARNAMA KNOWLEDGE BASE (content.md, excerpt relevant to this question) ---
+${knowledgeContext}
 --- END KNOWLEDGE BASE ---`;
 }
 
 export async function POST(req: NextRequest) {
   const ip = getClientIp(req);
-  if (!checkRateLimit(ip)) {
+  const limit = checkRateLimit(ip);
+  if (!limit.ok) {
     return Response.json(
-      { error: "Too many requests. Please wait a minute before messaging Musafir again." },
-      { status: 429 }
+      {
+        error: `Too many requests. Please wait about ${limit.retryAfterSec} seconds before messaging Musafir again.`,
+      },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfterSec) } }
     );
   }
 
@@ -111,38 +107,53 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Validate, sanitize, and cap history to the last 10 messages
-  const sanitizedHistory: ChatTurn[] = [];
-  for (const item of rawMessages.slice(-MAX_HISTORY_MESSAGES)) {
+  // Validate shape only. Long OLD messages are truncated later, never rejected.
+  const parsed: ChatTurn[] = [];
+  for (const item of rawMessages.slice(-40)) {
     if (!item || typeof item !== "object") continue;
     const role = (item as { role?: unknown }).role;
     const content = (item as { content?: unknown }).content;
-    if (
-      (role === "user" || role === "assistant") &&
-      typeof content === "string"
-    ) {
+    if ((role === "user" || role === "assistant") && typeof content === "string") {
       const trimmed = content.trim();
-      if (!trimmed) continue;
-      if (trimmed.length > MAX_MESSAGE_LENGTH) {
-        return Response.json(
-          {
-            error: `Message exceeds maximum length of ${MAX_MESSAGE_LENGTH} characters.`,
-          },
-          { status: 400 }
-        );
-      }
-      sanitizedHistory.push({ role, content: trimmed });
+      if (trimmed) parsed.push({ role, content: trimmed });
     }
   }
 
-  if (
-    sanitizedHistory.length === 0 ||
-    sanitizedHistory[sanitizedHistory.length - 1].role !== "user"
-  ) {
+  const lastMessage = parsed[parsed.length - 1];
+  if (!lastMessage || lastMessage.role !== "user") {
     return Response.json(
       { error: "Last message must be a valid non-empty user message." },
       { status: 400 }
     );
+  }
+
+  // The length limit applies ONLY to the new user message
+  if (lastMessage.content.length > CHAT_LIMITS.MAX_USER_MESSAGE_CHARS) {
+    const over = lastMessage.content.length - CHAT_LIMITS.MAX_USER_MESSAGE_CHARS;
+    return Response.json(
+      {
+        error: `Your message is too long. Please shorten it by about ${over} characters (limit: ${CHAT_LIMITS.MAX_USER_MESSAGE_CHARS}).`,
+      },
+      { status: 400 }
+    );
+  }
+
+  // Trim history to a character budget, newest first, oldest dropped
+  const history = parsed.slice(0, -1);
+  let budget = CHAT_LIMITS.HISTORY_CHAR_BUDGET - lastMessage.content.length;
+  const kept: ChatTurn[] = [];
+  for (
+    let i = history.length - 1;
+    i >= 0 && kept.length < CHAT_LIMITS.MAX_HISTORY_MESSAGES;
+    i--
+  ) {
+    let content = history[i].content;
+    if (content.length > CHAT_LIMITS.MAX_HISTORY_MESSAGE_CHARS) {
+      content = content.slice(0, CHAT_LIMITS.MAX_HISTORY_MESSAGE_CHARS) + "…";
+    }
+    if (content.length > budget) break;
+    budget -= content.length;
+    kept.unshift({ role: history[i].role, content });
   }
 
   let knowledgeBase: string;
@@ -155,18 +166,33 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const queryText = [...kept, lastMessage]
+    .filter((m) => m.role === "user")
+    .slice(-2)
+    .map((m) => m.content)
+    .join(" ");
+  const knowledgeContext = selectContext(
+    knowledgeBase,
+    queryText,
+    CHAT_LIMITS.MAX_KNOWLEDGE_CHARS
+  );
+
   const fullMessages: ChatTurn[] = [
-    { role: "system", content: buildSystemPrompt(knowledgeBase) },
-    ...sanitizedHistory,
+    { role: "system", content: buildSystemPrompt(knowledgeContext) },
+    ...kept,
+    lastMessage,
   ];
 
+  console.info(
+    `[musafir] request: userChars=${lastMessage.content.length}, historyMsgs=${kept.length}, contextChars=${knowledgeContext.length}`
+  );
+
   try {
-    const { response, modelUsed, usedFallback } =
-      await fetchGroqStreamWithFallback({
-        apiKey,
-        messages: fullMessages,
-        signal: req.signal,
-      });
+    const { response, modelUsed, usedFallback } = await fetchGroqStreamWithFallback({
+      apiKey,
+      messages: fullMessages,
+      signal: req.signal,
+    });
 
     return new Response(response.body, {
       status: 200,
@@ -174,20 +200,30 @@ export async function POST(req: NextRequest) {
         "Content-Type": "text/event-stream; charset=utf-8",
         "Cache-Control": "no-cache, no-transform",
         Connection: "keep-alive",
+        "X-Accel-Buffering": "no",
         "x-model-used": modelUsed,
         "x-model-fallback": usedFallback ? "true" : "false",
       },
     });
   } catch (err) {
-    const message =
-      err instanceof Error
-        ? err.message
-        : "Musafir could not reach Groq right now.";
+    const status = err instanceof GroqError ? err.status : undefined;
+    const detail = err instanceof Error ? err.message : "Unknown error";
+    console.error("[musafir] all models failed:", detail);
+
+    if (status === 401 || status === 403) {
+      return Response.json(
+        { error: "Musafir's API key was rejected. Please check GROQ_API_KEY on the server." },
+        { status: 502 }
+      );
+    }
+    if (status === 429) {
+      return Response.json(
+        { error: "Musafir is getting a lot of requests right now. Please wait a few seconds and tap Retry." },
+        { status: 429 }
+      );
+    }
     return Response.json(
-      {
-        error: "Unable to get a response from Musafir right now. Please retry.",
-        detail: message,
-      },
+      { error: "Musafir is busy right now. Please tap Retry in a moment." },
       { status: 502 }
     );
   }

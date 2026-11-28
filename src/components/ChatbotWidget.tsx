@@ -27,6 +27,7 @@ import {
 import { consumeGroqSSE, sendMusafirChat } from "@/lib/groqClient";
 import { useChatHistory, type ChatMessage } from "@/hooks/useChatHistory";
 import { useReducedMotionSafe } from "@/hooks/useReducedMotionSafe";
+import { CHAT_LIMITS } from "@/config/chatLimits";
 
 const QUICK_REPLIES = [
   "Best time for Hunza?",
@@ -77,10 +78,11 @@ export const ChatbotWidget = forwardRef<ChatbotHandle, ChatbotWidgetProps>(
       messagesRef.current = messages;
     }, [messages]);
 
+    // Smooth scroll only when idle; while streaming use instant scroll to avoid jitter
     useEffect(() => {
       if (isOpen) {
         bottomAnchorRef.current?.scrollIntoView({
-          behavior: reducedMotion ? "auto" : "smooth",
+          behavior: reducedMotion || isStreaming ? "auto" : "smooth",
         });
       }
     }, [messages, isOpen, isStreaming, reducedMotion]);
@@ -128,6 +130,25 @@ export const ChatbotWidget = forwardRef<ChatbotHandle, ChatbotWidgetProps>(
         const controller = new AbortController();
         abortRef.current = controller;
 
+        // Token batching: at most one UI update per animation frame
+        let accumulated = "";
+        let rafId: number | null = null;
+        const cancelPendingFrame = () => {
+          if (rafId !== null) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+          }
+        };
+        const flushNow = () => {
+          cancelPendingFrame();
+          const snapshot = accumulated;
+          setMessages((prev) =>
+            prev.map((m) =>
+              m.id === assistantId ? { ...m, content: snapshot } : m
+            )
+          );
+        };
+
         try {
           const { response, modelUsed, usedFallback } = await sendMusafirChat({
             history: workingHistory.map((m) => ({
@@ -151,31 +172,34 @@ export const ChatbotWidget = forwardRef<ChatbotHandle, ChatbotWidgetProps>(
             throw new Error("Empty response stream from server.");
           }
 
-          let accumulated = "";
           await consumeGroqSSE(response.body, (token) => {
             accumulated += token;
-            setMessages((prev) =>
-              prev.map((m) =>
-                m.id === assistantId ? { ...m, content: accumulated } : m
-              )
-            );
+            if (rafId === null) {
+              rafId = requestAnimationFrame(() => {
+                rafId = null;
+                flushNow();
+              });
+            }
           });
+          flushNow(); // make sure the last tokens are shown
 
           if (!accumulated.trim()) {
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantId
                   ? {
-                      ...m,
-                      content:
-                        "I didn't receive any text back. Please try asking again.",
-                    }
+                    ...m,
+                    content:
+                      "I didn't receive any text back. Please try asking again.",
+                  }
                   : m
               )
             );
           }
         } catch (err) {
           if (controller.signal.aborted) {
+            // Keep whatever text had already arrived
+            flushNow();
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantId && !m.content.trim()
@@ -184,6 +208,7 @@ export const ChatbotWidget = forwardRef<ChatbotHandle, ChatbotWidgetProps>(
               )
             );
           } else {
+            cancelPendingFrame();
             const msg =
               err instanceof Error
                 ? err.message
@@ -192,6 +217,7 @@ export const ChatbotWidget = forwardRef<ChatbotHandle, ChatbotWidgetProps>(
             setErrorState({ message: msg, lastPrompt: text });
           }
         } finally {
+          cancelPendingFrame();
           abortRef.current = null;
           setIsStreaming(false);
         }
@@ -396,14 +422,12 @@ export const ChatbotWidget = forwardRef<ChatbotHandle, ChatbotWidgetProps>(
                     return (
                       <div
                         key={msg.id}
-                        className={`flex flex-col ${
-                          isUser ? "items-end" : "items-start"
-                        }`}
+                        className={`flex flex-col ${isUser ? "items-end" : "items-start"
+                          }`}
                       >
                         <div
-                          className={`relative max-w-[88%] rounded-2xl px-4 py-3 text-sm shadow-sm ${
-                            isUser ? "rounded-br-sm" : "rounded-bl-sm"
-                          }`}
+                          className={`relative max-w-[88%] rounded-2xl px-4 py-3 text-sm shadow-sm ${isUser ? "rounded-br-sm" : "rounded-bl-sm"
+                            }`}
                           style={{
                             backgroundColor: isUser
                               ? "var(--chat-user-bg)"
@@ -545,6 +569,22 @@ export const ChatbotWidget = forwardRef<ChatbotHandle, ChatbotWidgetProps>(
                 ))}
               </div>
 
+              {/* Character counter, visible only near the limit */}
+              {input.length > CHAT_LIMITS.MAX_USER_MESSAGE_CHARS * 0.8 && (
+                <div
+                  className="px-4 pb-1 text-right text-[11px]"
+                  style={{
+                    backgroundColor: "var(--bg-elevated)",
+                    color:
+                      input.length >= CHAT_LIMITS.MAX_USER_MESSAGE_CHARS
+                        ? "var(--accent-secondary)"
+                        : "var(--text-muted)",
+                  }}
+                >
+                  {input.length} / {CHAT_LIMITS.MAX_USER_MESSAGE_CHARS}
+                </div>
+              )}
+
               {/* Input form */}
               <form
                 onSubmit={handleSubmit}
@@ -561,7 +601,7 @@ export const ChatbotWidget = forwardRef<ChatbotHandle, ChatbotWidgetProps>(
                   ref={inputRef}
                   id="musafir-input"
                   type="text"
-                  maxLength={1200}
+                  maxLength={CHAT_LIMITS.MAX_USER_MESSAGE_CHARS}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
                   placeholder="Ask about Hunza, PKR budgets, Lahore..."
